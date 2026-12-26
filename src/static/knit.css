@@ -100,7 +100,8 @@ main { max-width: 980px; margin: 0 auto; padding: 0 1.25rem 2rem; }
   border: 2px dashed rgba(28, 26, 23, .45);
   box-shadow: 0 2px 0 rgba(0, 0, 0, .08);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: .86rem;
+  font-size: .96rem;
+  line-height: 1.55;
 }
 .care-label.state-kept { --state: var(--kept); }
 .care-label.state-still-owed { --state: var(--still-owed); }
@@ -109,7 +110,7 @@ main { max-width: 980px; margin: 0 auto; padding: 0 1.25rem 2rem; }
 .care-top { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid rgba(28, 26, 23, .25); padding-bottom: .4rem; }
 .care-verbatim { font-weight: 800; letter-spacing: .08em; color: var(--state); }
 .care-state { font-weight: 800; color: var(--state); text-transform: uppercase; letter-spacing: .05em; }
-.care-quote { margin: .8rem 0; padding: .6rem .8rem; border-left: 4px solid var(--state); background: rgba(0, 0, 0, .03); font-family: Georgia, "Times New Roman", serif; font-size: 1.08rem; line-height: 1.45; }
+.care-quote { margin: .8rem 0; padding: .6rem .8rem; border-left: 4px solid var(--state); background: rgba(0, 0, 0, .03); font-family: Georgia, "Times New Roman", serif; font-size: 1.16rem; line-height: 1.45; }
 .care-meta { display: grid; grid-template-columns: max-content 1fr; gap: .25rem .8rem; margin: .6rem 0; }
 .care-meta dt { color: var(--ink-soft); }
 .care-meta dd { margin: 0; }

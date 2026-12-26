@@ -12,7 +12,7 @@ function isoDate(v, fallback = '2026-01-01') {
 
 const STOP = new Set(`the and for that this with will have from your you our are was were been has had not but they them their there here what when where which who whom how all any can could would should about into over after before more most some such than then too very just also happy please thanks thank regards best dear hi hello yes still need needs make made take taken give given get got send sent share shared check checked follow followed provide provided prepare prepared submit submitted apply applied update updated create created write written reply replied schedule scheduled review reviewed include included add added fix fixed finish finished report reported look confirm investigate test tested case study let us we'll i'll we're i'm`.split(/\s+/));
 
-export function keywords(quote, n = 3) {
+export function keywords(quote, n = 2) {
   const words = String(quote).toLowerCase().replace(/[^a-z0-9\s@._-]/g, ' ').split(/\s+/).filter((w) => w.length >= 4 && !STOP.has(w));
   const uniq = [...new Set(words)];
   const score = (w) => (w.length >= 8 ? 3 : w.length >= 6 ? 2 : 1) + (/[0-9_.-]/.test(w) ? 3 : 0);
@@ -57,12 +57,33 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
   const seen = new Set();
   let coverageFailed = false;
 
+  let smeta = {};
+  try { smeta = typeof source?.meta === 'string' ? JSON.parse(source.meta || '{}') : (source?.meta || {}); } catch {}
+
   const addCandidate = (c) => {
     if (seen.has(c.id) || !c.text || c.text.length < 10) return;
     if (c.id === promise.source_id) return; // never treat the promise's own source as evidence
     seen.add(c.id);
     candidates.push(c);
   };
+
+  // 0) Later comments in the SAME GitHub thread (where a follow-up usually lands)
+  if (smeta.repo && smeta.number) {
+    try {
+      const comments = await ghGet(`/repos/${smeta.repo}/issues/${smeta.number}/comments?per_page=100`);
+      const later = (Array.isArray(comments) ? comments : []).filter((c) => (c.user?.login || '') === OWNER && (c.created_at || '') > (source?.created_at || promise.created_at || ''));
+      searches.push({ engine: 'github-thread', q: `${smeta.repo}#${smeta.number} comments after the promise`, results: later.length });
+      for (const c of later) {
+        addCandidate({
+          id: `gh:${smeta.repo}#${smeta.number}#c${c.id}`, kind: 'github', url: c.html_url, date: c.created_at,
+          text: c.body || '', title: `re: ${smeta.title || ''}`.slice(0, 90),
+          meta: { type: 'issue_comment', repo: smeta.repo, number: smeta.number, title: smeta.title || '' },
+        });
+      }
+    } catch (e) {
+      searches.push({ engine: 'github-thread', q: `${smeta.repo}#${smeta.number}`, error: String(e.message || e).slice(0, 120) });
+    }
+  }
 
   // 1) GitHub issues / PRs by the author after the promise date
   try {

@@ -41,7 +41,7 @@ export function layout({ title, content, owner = false, ugly = false, lastSeen =
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Checked Twice — a Santa on a Fly.io Sprite that lists every promise you made this year and checks it twice. No quote, no charge.">
+<meta name="description" content="Checked Twice — a Santa on a Fly.io Sprite that lists promises found in your GitHub and sent mail, and checks them twice. No quote, no charge.">
 <title>${esc(title)} · Checked Twice</title>
 <link rel="stylesheet" href="/static/knit.css?v=3">
 </head>
@@ -50,7 +50,7 @@ export function layout({ title, content, owner = false, ugly = false, lastSeen =
 <div class="snow" aria-hidden="true"></div>
 <header class="masthead">
   <div class="brand">${knitSvg('CHECKED TWICE', { cell: 9, className: 'knit-word brand-knit', label: 'Checked Twice' })}</div>
-  <p class="tagline">A Santa on a Sprite. He lists every promise you made this year, and checks it twice. <strong>No quote, no charge.</strong></p>
+  <p class="tagline">A Santa on a Sprite. He lists promises found in your GitHub and sent mail, and checks them twice. <strong>No quote, no charge.</strong></p>
   <p class="statusline">${status}</p>
   <nav class="topnav">
     <a href="/">The ledger</a>
@@ -95,14 +95,15 @@ export function homePage({ promises, counts, owner, wake, lastSeen, dropped, tot
   const sweater = `<section class="sweater" aria-label="The year's sweater">
     <h2 class="knit-h">${knitSvg('THE YEAR IN STITCHES', { cell: 6 })}</h2>
     <div class="bands">
-      ${['Kept', 'Still owed', 'Broken', 'Open', 'Unclear'].map((st) => {
+      ${(() => { const maxN = Math.max(1, ...['Kept', 'Still owed', 'Broken', 'Open', 'Unclear'].map((x) => counts[x] || 0)); return ['Kept', 'Still owed', 'Broken', 'Open', 'Unclear'].map((st) => {
         const n = counts[st] || 0;
         const cls = STATE_CLASS[st];
+        const stitches = Math.max(2, Math.round((n / maxN) * 48));
         return `<div class="band-strip state-${cls}">
-          ${stitchRow(`var(--${cls})`, Math.min(48, Math.max(6, n * 2)))}
+          ${stitchRow(`var(--${cls})`, stitches)}
           <div class="band-meta"><span class="band-name">${esc(st)}</span><span class="band-count">${n}</span></div>
         </div>`;
-      }).join('')}
+      }); })()}
     </div>
     <p class="sweater-note">${total} promises pulled from GitHub and sent mail in 2026 · <strong>Dropped charges: ${dropped}</strong> — a quote that did not match its source byte-for-byte never reaches the list. No quote, no charge.</p>
   </section>`;

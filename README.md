@@ -1,6 +1,6 @@
 # Checked Twice
 
-**A Santa on a Fly.io Sprite that lists every promise you made this year, and checks it twice. No quote, no charge.**
+**A Santa on a Fly.io Sprite that lists promises found in your GitHub and sent mail, and checks them twice. No quote, no charge.**
 
 Live: <https://http--santa--default--mevlana.sprites.app/> (also <https://santa-camb4.sprites.app/>)
 
@@ -69,12 +69,13 @@ Pull the loose thread in the corner (drag it, click/tap it, press `U`, or open `
 
 ## Real numbers (post-ingest, live DB)
 
-- Sources ingested: **895** (GitHub public activity + candidate sent mail). Promises extracted: **74**.
+- Sources ingested: **895** (GitHub public activity + candidate sent mail). Promises extracted: **75**.
 - **Dropped charges: 24** — quotes that failed the byte-exact SHA-256 check never reach the list.
-- Verdicts: **Still owed 26 · Broken 1 · Kept 1 · Open 41 · Unclear 5**.
+- Verdicts: **Kept 3 · Still owed 26 · Broken 1 · Open 40 · Unclear 5**.
 - Hand-verified naughty (Still owed + Broken): **27** (≥ 5, so the Coal pending list leads the ledger).
-- Hero item: `mevlanayalcin/yanki#2` "Keep a `results/README.md` table: model, date, span accuracy, …" — Still owed (no deadline, 37 days old; `results/` does not exist). Real replies were posted through Make-it-right: `mevlanayalcin/yanki#1` (marker `<!-- checked-twice:5d2afb37fc845a7f -->`) and `mevlanayalcin/yanki#2` (markers `<!-- checked-twice:5c4f9c339a09436e -->`, `<!-- checked-twice:fae6f1ea25652dce -->`).
-- Nightly automation verified on the Sprite: one run added 13 sources (GitHub + Gmail through the connectors), extracted 2 promises and judged them in ~60 s, then exited.
+- Kept examples (public, quoted): `ScrollPrize/villa#2826` "I'll guard it with `pytest.importorskip("zarr")` before moving #2826 out of Draft" → evidence in the same PR thread ("replaced bare import zarr with zarr = pytest.importorskip("zarr")"); same for #2825 and #2822. A London-stack promise ("…let you know when production load is live") was **downgraded from Kept to Open** because the quoted evidence only showed the stack was *ready* for production load, not live.
+- Still owed examples: `mevlanayalcin/yanki#1` "Add TR/EN cases to `benchmarks/grounding_suite_tr_en.jsonl`…" (37 days old, no deadline); `mevlanayalcin/yanki#2` "Keep a `results/README.md` table…" (37 days old; `results/` does not exist). Real replies were posted through Make-it-right (markers `<!-- checked-twice:5d2afb37fc845a7f -->`, `<!-- checked-twice:5c4f9c339a09436e -->`, `<!-- checked-twice:fae6f1ea25652dce -->`).
+- Nightly automation verified on the Sprite: one run added 13 sources via the connectors, extracted 2 promises and judged them in ~60 s, then exited.
 - **Wake latency (measured from outside, n=20 cycles): median 1415 ms, min 1298 ms, max 2737 ms** — every sample went from `suspended` (confirmed out-of-band with `fly sprites info`, which did not wake it) to HTTP 200 on one timed HTTPS request.
 
 ## Data gate (hand-labeled, before UI work)

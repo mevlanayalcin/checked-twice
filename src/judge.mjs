@@ -3,6 +3,7 @@ import { STILL_OWED_DAYS } from './config.mjs';
 import { ageDays } from './text.mjs';
 
 const JUDGE_SYSTEM = `You are the Judge in "Checked Twice". Weigh only the verified evidence quotes below and say whether the promise was kept.
+Mark kept=true ONLY if the verified quotes show the promised outcome itself actually happened — not merely progress, readiness, a plan, an offer, or a related activity.
 Return strict JSON only: {"kept": true|false, "confidence": 0.0-1.0, "reasoning": "<=160 chars", "flip_condition": "<=80 chars: the one piece of evidence that would reverse your verdict"}`;
 
 export async function judgePromise(db, promise, source, { searches = [], evidenceCount = 0, kept = false, note = '', coverageFailed = false } = {}) {

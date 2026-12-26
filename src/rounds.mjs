@@ -32,12 +32,12 @@ export async function runRound({ skipIngest = false, judgeLimit = 40, proseLimit
     const staleBefore = new Date(Date.now() - 12 * 3600 * 1000).toISOString();
     const promises = forceJudge
       ? db.prepare(`
-          SELECT p.*, s.text AS source_text, s.created_at AS source_created_at, s.kind AS source_kind, s.url AS source_url
+          SELECT p.*, s.text AS source_text, s.created_at AS source_created_at, s.kind AS source_kind, s.url AS source_url, s.meta AS source_meta
           FROM promises p JOIN sources s ON s.id = p.source_id
           WHERE p.state != 'Kept'
           ORDER BY p.created_at LIMIT ?`).all(judgeLimit)
       : db.prepare(`
-          SELECT p.*, s.text AS source_text, s.created_at AS source_created_at, s.kind AS source_kind, s.url AS source_url
+          SELECT p.*, s.text AS source_text, s.created_at AS source_created_at, s.kind AS source_kind, s.url AS source_url, s.meta AS source_meta
           FROM promises p JOIN sources s ON s.id = p.source_id
           WHERE p.state != 'Kept' AND (p.verdict_at IS NULL OR p.verdict_at < ?)
           ORDER BY p.created_at LIMIT ?`).all(staleBefore, judgeLimit);
@@ -50,7 +50,7 @@ export async function runRound({ skipIngest = false, judgeLimit = 40, proseLimit
         const my = idx++;
         if (my >= promises.length) return;
         const p = promises[my];
-        const source = { created_at: p.source_created_at, kind: p.source_kind, url: p.source_url };
+        const source = { created_at: p.source_created_at, kind: p.source_kind, url: p.source_url, meta: p.source_meta };
         try {
           const dres = await runDefense(db, p, source, { log });
           const jres = await judgePromise(db, p, source, dres);
