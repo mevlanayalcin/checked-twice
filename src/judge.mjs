@@ -4,6 +4,7 @@ import { ageDays } from './text.mjs';
 
 const JUDGE_SYSTEM = `You are the Judge in "Checked Twice". Weigh only the verified evidence quotes below and say whether the promise was kept.
 Mark kept=true ONLY if the verified quotes show the promised outcome itself actually happened — not merely progress, readiness, a plan, an offer, or a related activity.
+If the promise has a timing condition (e.g. "before moving #N out of Draft"), kept=true requires that the evidence shows the change happened before that point; the SEARCHES RUN line may carry the timeline date (github-timeline ready_for_review at ...).
 Return strict JSON only: {"kept": true|false, "confidence": 0.0-1.0, "reasoning": "<=160 chars", "flip_condition": "<=80 chars: the one piece of evidence that would reverse your verdict"}`;
 
 export async function judgePromise(db, promise, source, { searches = [], evidenceCount = 0, kept = false, note = '', coverageFailed = false } = {}) {
@@ -18,7 +19,7 @@ export async function judgePromise(db, promise, source, { searches = [], evidenc
     try {
       const out = await chatJSON([
         { role: 'system', content: JUDGE_SYSTEM },
-        { role: 'user', content: `PROMISE (verbatim, made ${(source?.created_at || promise.created_at || '').slice(0, 10)}):\n"${promise.quote}"\nDEADLINE: ${promise.deadline_iso || 'none'}\nVERIFIED EVIDENCE QUOTES:\n${evRows.map((e, i) => `${i + 1}. "${e.quote}"`).join('\n')}` },
+        { role: 'user', content: `PROMISE (verbatim, made ${(source?.created_at || promise.created_at || '').slice(0, 10)}):\n"${promise.quote}"\nDEADLINE: ${promise.deadline_iso || 'none'}\nSEARCHES RUN: ${(searches || []).map((x) => `${x.engine}: ${x.q} -> ${x.results ?? x.error ?? ''}${x.at ? ' at ' + x.at : ''}`).join('; ').slice(0, 600)}\nVERIFIED EVIDENCE QUOTES:\n${evRows.map((e, i) => `${i + 1}. "${e.quote}"`).join('\n')}` },
       ], { maxTokens: 400, temperature: 0 });
       keptFinal = out?.kept === true;
       confidence = Math.max(0, Math.min(1, Number(out?.confidence) || 0));

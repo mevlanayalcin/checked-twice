@@ -85,6 +85,17 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
     }
   }
 
+  // 0b) GitHub PR timeline: when did it leave Draft? (for "before moving #N out of Draft" promises)
+  if (smeta.repo && smeta.number && /draft/i.test(promise.quote)) {
+    try {
+      const tl = await ghGet(`/repos/${smeta.repo}/issues/${smeta.number}/timeline?per_page=100`);
+      const ready = (Array.isArray(tl) ? tl : []).filter((e) => e.event === 'ready_for_review');
+      searches.push({ engine: 'github-timeline', q: 'ready_for_review', results: ready.length, at: ready[0]?.created_at || null });
+    } catch (e) {
+      searches.push({ engine: 'github-timeline', q: 'ready_for_review', error: String(e.message || e).slice(0, 120) });
+    }
+  }
+
   // 1) GitHub issues / PRs by the author after the promise date
   try {
     const q = `author:${OWNER} ${kwq} created:>=${since}`;
