@@ -73,7 +73,7 @@ Pull the loose thread in the corner (drag it, click/tap it, press `U`, or open `
 - **Dropped charges: 24** — quotes that failed the byte-exact SHA-256 check never reach the list.
 - Verdicts: **Still owed 26 · Broken 1 · Kept 1 · Open 41 · Unclear 5**.
 - Hand-verified naughty (Still owed + Broken): **27** (≥ 5, so the Coal pending list leads the ledger).
-- Hero item: `mevlanayalcin/yanki#2` "Keep a `results/README.md` table: model, date, span accuracy, …" — Still owed (no deadline, 37 days old; `results/` does not exist). Real replies were posted through Make-it-right (markers `<!-- checked-twice:5c4f9c339a09436e -->`, `<!-- checked-twice:fae6f1ea25652dce -->`).
+- Hero item: `mevlanayalcin/yanki#2` "Keep a `results/README.md` table: model, date, span accuracy, …" — Still owed (no deadline, 37 days old; `results/` does not exist). Real replies were posted through Make-it-right: `mevlanayalcin/yanki#1` (marker `<!-- checked-twice:5d2afb37fc845a7f -->`) and `mevlanayalcin/yanki#2` (markers `<!-- checked-twice:5c4f9c339a09436e -->`, `<!-- checked-twice:fae6f1ea25652dce -->`).
 - Nightly automation verified on the Sprite: one run added 13 sources (GitHub + Gmail through the connectors), extracted 2 promises and judged them in ~60 s, then exited.
 - **Wake latency (measured from outside, n=20 cycles): median 1415 ms, min 1298 ms, max 2737 ms** — every sample went from `suspended` (confirmed out-of-band with `fly sprites info`, which did not wake it) to HTTP 200 on one timed HTTPS request.
 
