@@ -4,6 +4,8 @@
 
 Live: <https://http--santa--default--mevlana.sprites.app/> (also <https://santa-camb4.sprites.app/>)
 
+Demo post (video, tags @flydotio): <https://x.com/birmorvanpir/status/2136827837554524589>
+
 > Checked Twice is a Santa on a Fly.io Sprite that reads my GitHub and sent mail through Sprites connectors, lists promises it finds from 2026, and drops any charge it can't quote byte-for-byte. It re-checks the list nightly, drafts the fix for my approval, and displays it all as a knitted sweater that gets uglier when you pull a thread.
 
 Built for **Fly.io Hack-mas 2026** (Dec 26, 2026 – Jan 1, 2027).
