@@ -1,0 +1,15 @@
+{
+  "name": "checked-twice",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Checked Twice — a Santa on a Fly.io Sprite that lists your 2026 promises and checks them twice. No quote, no charge.",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "rounds": "node src/rounds.mjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "hono": "^4.6.14"
+  }
+}

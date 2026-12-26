@@ -1,0 +1,150 @@
+import { ghGet } from './gh.mjs';
+import { relaySearch } from './gmail.mjs';
+import { chatJSON } from './llm.mjs';
+import { putBlob, verifyQuote } from './verifier.mjs';
+import { OWNER } from './config.mjs';
+
+const STOP = new Set(`the and for that this with will have from your you our are was were been has had not but they them their there here what when where which who whom how all any can could would should about into over after before more most some such than then too very just also happy please thanks thank regards best dear hi hello yes still need needs make made take taken give given get got send sent share shared check checked follow followed provide provided prepare prepared submit submitted apply applied update updated create created write written reply replied schedule scheduled review reviewed include included add added fix fixed finish finished report reported look confirm investigate test tested case study let us we'll i'll we're i'm`.split(/\s+/));
+
+export function keywords(quote, n = 6) {
+  const words = String(quote).toLowerCase().replace(/[^a-z0-9\s@._-]/g, ' ').split(/\s+/).filter((w) => w.length >= 4 && !STOP.has(w));
+  return [...new Set(words)].slice(0, n);
+}
+
+const repoPrivateCache = new Map();
+async function isPrivateRepo(full) {
+  if (repoPrivateCache.has(full)) return repoPrivateCache.get(full);
+  try {
+    const r = await ghGet(`/repos/${full}`);
+    repoPrivateCache.set(full, !!r.private);
+  } catch {
+    repoPrivateCache.set(full, true);
+  }
+  return repoPrivateCache.get(full);
+}
+
+function upsertSourceRow(db, s) {
+  const blobSha = putBlob(s.text);
+  const exists = db.prepare('SELECT id FROM sources WHERE id = ?').get(s.id);
+  if (!exists) {
+    db.prepare('INSERT INTO sources (id, kind, url, author, created_at, text, blob_sha, meta) VALUES (?,?,?,?,?,?,?,?)')
+      .run(s.id, s.kind, s.url || '', s.author || '', s.created_at || '', s.text, blobSha, JSON.stringify(s.meta || {}));
+  }
+  return blobSha;
+}
+
+const DEFENSE_SYSTEM = `You are the Defense in "Checked Twice". Look for evidence that the author (Mevlana Yalcin, GitHub mevlanayalcin) KEPT the promise.
+Rules:
+- Cite evidence ONLY as an exact, verbatim substring of a candidate's text (copy-paste; same words, punctuation, spacing). 12-220 characters.
+- If no candidate clearly shows fulfilment, return "no_evidence" with an empty evidence list.
+- Do not invent, paraphrase, or merge text from different candidates.
+Return strict JSON only: {"verdict":"kept"|"no_evidence","evidence":[{"id":"<candidate id>","quote":"..."}],"note":"<=120 chars"}`;
+
+export async function runDefense(db, promise, source, { log = () => {} } = {}) {
+  const kw = keywords(promise.quote);
+  const kwq = kw.join(' ');
+  const since = (source?.created_at || promise.created_at || '2026-01-01').slice(0, 10);
+  const searches = [];
+  const candidates = [];
+  const seen = new Set();
+  let coverageFailed = false;
+
+  const addCandidate = (c) => {
+    if (seen.has(c.id) || !c.text || c.text.length < 10) return;
+    seen.add(c.id);
+    candidates.push(c);
+  };
+
+  // 1) GitHub issues / PRs by the author after the promise date
+  try {
+    const q = `author:${OWNER} ${kwq} created:>=${since}`;
+    const r = await ghGet(`/search/issues?q=${encodeURIComponent(q)}&per_page=6`);
+    const items = r.items || [];
+    searches.push({ engine: 'github-issues', q, results: items.length });
+    for (const it of items) {
+      const repo = (it.repository_url || '').split('/repos/')[1];
+      if (!repo || (await isPrivateRepo(repo))) continue;
+      addCandidate({
+        id: `gh:${repo}#${it.number}`, kind: 'github', url: it.html_url, date: it.created_at,
+        text: `${it.title || ''}\n\n${it.body || ''}`.trim(), title: it.title || '', meta: { type: it.pull_request ? 'pr' : 'issue', repo, number: it.number, title: it.title || '' },
+      });
+    }
+  } catch (e) {
+    coverageFailed = true;
+    searches.push({ engine: 'github-issues', q: kwq, error: String(e.message || e).slice(0, 120) });
+  }
+
+  // 2) GitHub commits by the author after the promise date
+  try {
+    const q = `author:${OWNER} ${kwq} author-date:>=${since}`;
+    const r = await ghGet(`/search/commits?q=${encodeURIComponent(q)}&per_page=6`);
+    const items = r.items || [];
+    searches.push({ engine: 'github-commits', q, results: items.length });
+    for (const it of items) {
+      const repo = it.repository?.full_name;
+      if (!repo || (await isPrivateRepo(repo))) continue;
+      const sha = it.sha || '';
+      addCandidate({
+        id: `gh:${repo}@${sha.slice(0, 12)}`, kind: 'github', url: it.html_url, date: it.commit?.author?.date || '',
+        text: it.commit?.message || '', title: (it.commit?.message || '').split('\n')[0].slice(0, 80), meta: { type: 'commit', repo, sha },
+      });
+    }
+  } catch (e) {
+    coverageFailed = true;
+    searches.push({ engine: 'github-commits', q: kwq, error: String(e.message || e).slice(0, 120) });
+  }
+
+  // 3) Gmail search (sent + received) after the promise date
+  if (kw.length > 0) {
+    try {
+      const r = await relaySearch({ q: kwq, after: since, limit: 12 });
+      const msgs = r.messages || [];
+      searches.push({ engine: 'gmail', q: kwq, results: msgs.length });
+      for (const m of msgs) {
+        addCandidate({
+          id: `gm:${m.id}`, kind: 'gmail', url: `https://mail.google.com/mail/u/0/#sent/${m.id}`, date: m.date || '',
+          text: m.body || m.snippet || '', title: m.subject || '', meta: { type: 'email', threadId: m.threadId || '', to: m.to || '', subject: m.subject || '', date: m.date || '' },
+        });
+      }
+    } catch (e) {
+      coverageFailed = true;
+      searches.push({ engine: 'gmail', q: kwq, error: String(e.message || e).slice(0, 120) });
+    }
+  }
+
+  let kept = false, note = '';
+  const evidence = [];
+  if (candidates.length > 0) {
+    const candText = candidates.map((c) => `[${c.id}] (${(c.date || '').slice(0, 10)}) ${c.text.replace(/\s+/g, ' ').slice(0, 900)}`).join('\n');
+    try {
+      const out = await chatJSON([
+        { role: 'system', content: DEFENSE_SYSTEM },
+        { role: 'user', content: `PROMISE (verbatim, made ${(source?.created_at || '').slice(0, 10)}):\n"${promise.quote}"\n\nCANDIDATES:\n${candText.slice(0, 9000)}` },
+      ], { maxTokens: 500, temperature: 0 });
+      kept = out?.verdict === 'kept';
+      note = String(out?.note || '').slice(0, 160);
+      for (const ev of out?.evidence || []) {
+        const c = candidates.find((x) => x.id === ev.id);
+        if (!c) continue;
+        const quote = String(ev.quote || '').trim();
+        const v = verifyQuote(c.text, quote);
+        if (!v.ok) continue;
+        evidence.push({ source_id: c.id, quote, quote_sha: v.sha, url: c.url, candidate: c });
+      }
+    } catch (e) {
+      coverageFailed = true;
+      searches.push({ engine: 'defense-llm', error: String(e.message || e).slice(0, 120) });
+    }
+  }
+
+  // persist evidence (only verified quotes)
+  db.prepare('DELETE FROM evidence WHERE promise_id = ?').run(promise.id);
+  for (const ev of evidence) {
+    const c = ev.candidate;
+    upsertSourceRow(db, { id: c.id, kind: c.kind, url: c.url, author: c.kind === 'gmail' ? 'me' : OWNER, created_at: c.date, text: c.text, meta: c.meta });
+    db.prepare('INSERT INTO evidence (promise_id, kind, source_id, quote, quote_sha, url, created_at) VALUES (?,?,?,?,?,?,?)')
+      .run(promise.id, 'support', ev.source_id, ev.quote, ev.quote_sha, ev.url, new Date().toISOString());
+  }
+  log(`defense ${promise.id.slice(0, 6)}: candidates=${candidates.length} evidence=${evidence.length} kept=${kept}${coverageFailed ? ' COVERAGE_FAILED' : ''}`);
+  return { searches, evidenceCount: evidence.length, kept, note, coverageFailed };
+}
