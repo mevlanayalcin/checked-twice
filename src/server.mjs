@@ -105,7 +105,7 @@ app.get('/receipt/:id', (c) => {
   const p = db.prepare(`SELECT p.*, s.kind, s.url AS source_url, s.text AS source_text, s.meta AS source_meta, s.blob_sha AS source_blob_sha, s.created_at AS source_created_at
     FROM promises p JOIN sources s ON s.id = p.source_id WHERE p.id = ?`).get(c.req.param('id'));
   if (!p) return c.html(notFoundPage(), 404);
-  const evidence = db.prepare('SELECT * FROM evidence WHERE promise_id = ? ORDER BY id').all(p.id);
+  const evidence = db.prepare('SELECT e.*, s.created_at AS src_date FROM evidence e LEFT JOIN sources s ON s.id = e.source_id WHERE e.promise_id = ? ORDER BY e.id').all(p.id);
   const draft = getMeta(db, `draft:${p.id}`, '');
   return c.html(receiptPage({
     promise: p, source: { url: p.source_url, text: p.source_text }, evidence, owner,

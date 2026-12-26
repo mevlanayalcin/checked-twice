@@ -103,7 +103,7 @@ export function homePage({ promises, counts, owner, wake, lastSeen, dropped, tot
           ${stitchRow(`var(--${cls})`, stitches)}
           <div class="band-meta"><span class="band-name">${esc(st)}</span><span class="band-count">${n}</span></div>
         </div>`;
-      }); })()}
+      }).join(''); })()}
     </div>
     <p class="sweater-note">${total} promises pulled from GitHub and sent mail in 2026 · <strong>Dropped charges: ${dropped}</strong> — a quote that did not match its source byte-for-byte never reaches the list. No quote, no charge.</p>
   </section>`;
@@ -152,7 +152,7 @@ export function receiptPage({ promise, source, evidence, owner, wake, lastSeen, 
     ? `<ul class="searches">${searches.map((s) => `<li><code>${esc(s.engine)}</code> · <code>${esc(s.q || '')}</code> · ${s.error ? `<span class="err">error: ${esc(s.error)}</span>` : `${s.results ?? 0} results`}</li>`).join('')}</ul>`
     : '<p class="muted">No searches recorded.</p>';
   const evRows = evidence.length
-    ? `<ul class="evidence">${evidence.map((e) => `<li><blockquote>“${esc(canSee ? e.quote : '— redacted —')}”</blockquote><div class="ev-meta">${e.url ? `<a href="${esc(e.url)}" rel="noopener">${esc(e.url)}</a>` : ''} ${canSee ? `· <code>${esc(e.quote_sha || '')}</code>` : ''}</div></li>`).join('')}</ul>`
+    ? `<ul class="evidence">${evidence.map((e) => `<li><blockquote>“${esc(canSee ? e.quote : '— redacted —')}”</blockquote><div class="ev-meta">${e.src_date ? `<strong>${fmtDate(e.src_date)}</strong> · ` : ''}${e.url ? `<a href="${esc(e.url)}" rel="noopener">${esc(e.url)}</a>` : ''} ${canSee ? `· <code>${esc(e.quote_sha || '')}</code>` : ''}</div></li>`).join('')}</ul>`
     : '<p class="muted">No verified evidence quotes.</p>';
 
   const makeRight = (owner && promise.kind === 'github') ? `

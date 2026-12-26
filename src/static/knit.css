@@ -114,6 +114,9 @@ main { max-width: 980px; margin: 0 auto; padding: 0 1.25rem 2rem; }
 .care-meta { display: grid; grid-template-columns: max-content 1fr; gap: .25rem .8rem; margin: .6rem 0; }
 .care-meta dt { color: var(--ink-soft); }
 .care-meta dd { margin: 0; }
+.care-label a, .how a { overflow-wrap: anywhere; }
+.care-meta code.sha { font-size: .8em; letter-spacing: -.01em; }
+.ev-meta strong { color: var(--state); }
 .care-reason { margin: .5rem 0; }
 .care-motto { margin: .9rem 0 0; padding-top: .5rem; border-top: 1px solid rgba(28, 26, 23, .25); font-size: .78rem; letter-spacing: .04em; color: var(--ink-soft); }
 .care-label h3 { font-family: ui-sans-serif, system-ui, sans-serif; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; margin: 1rem 0 .3rem; }

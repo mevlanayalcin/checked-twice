@@ -8,7 +8,7 @@ If the promise has a timing condition (e.g. "before moving #N out of Draft"), ke
 Return strict JSON only: {"kept": true|false, "confidence": 0.0-1.0, "reasoning": "<=160 chars", "flip_condition": "<=80 chars: the one piece of evidence that would reverse your verdict"}`;
 
 export async function judgePromise(db, promise, source, { searches = [], evidenceCount = 0, kept = false, note = '', coverageFailed = false } = {}) {
-  const evRows = db.prepare('SELECT source_id, quote, url FROM evidence WHERE promise_id = ?').all(promise.id)
+  const evRows = db.prepare('SELECT e.source_id, e.quote, e.url, s.created_at AS src_date FROM evidence e LEFT JOIN sources s ON s.id = e.source_id WHERE e.promise_id = ?').all(promise.id)
     .filter((e) => !(String(promise.quote).includes(e.quote) || String(e.quote).includes(promise.quote)));
   let confidence = 0;
   let reasoning = note || '';
@@ -19,7 +19,7 @@ export async function judgePromise(db, promise, source, { searches = [], evidenc
     try {
       const out = await chatJSON([
         { role: 'system', content: JUDGE_SYSTEM },
-        { role: 'user', content: `PROMISE (verbatim, made ${(source?.created_at || promise.created_at || '').slice(0, 10)}):\n"${promise.quote}"\nDEADLINE: ${promise.deadline_iso || 'none'}\nSEARCHES RUN: ${(searches || []).map((x) => `${x.engine}: ${x.q} -> ${x.results ?? x.error ?? ''}${x.at ? ' at ' + x.at : ''}`).join('; ').slice(0, 600)}\nVERIFIED EVIDENCE QUOTES:\n${evRows.map((e, i) => `${i + 1}. "${e.quote}"`).join('\n')}` },
+        { role: 'user', content: `PROMISE (verbatim, made ${(source?.created_at || promise.created_at || '').slice(0, 10)}):\n"${promise.quote}"\nDEADLINE: ${promise.deadline_iso || 'none'}\nSEARCHES RUN: ${(searches || []).map((x) => `${x.engine}: ${x.q} -> ${x.results ?? x.error ?? ''}${x.at ? ' at ' + x.at : ''}`).join('; ').slice(0, 600)}\nVERIFIED EVIDENCE QUOTES (each with the date of its source):\n${evRows.map((e, i) => `${i + 1}. "${e.quote}" — source dated ${(e.src_date || 'unknown').slice(0, 10)}`).join('\n')}` },
       ], { maxTokens: 400, temperature: 0 });
       keptFinal = out?.kept === true;
       confidence = Math.max(0, Math.min(1, Number(out?.confidence) || 0));
