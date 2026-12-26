@@ -4,6 +4,12 @@ import { chatJSON } from './llm.mjs';
 import { putBlob, verifyQuote } from './verifier.mjs';
 import { OWNER } from './config.mjs';
 
+function isoDate(v, fallback = '2026-01-01') {
+  const d = new Date(v || '');
+  if (isNaN(d.getTime())) return fallback;
+  return d.toISOString().slice(0, 10);
+}
+
 const STOP = new Set(`the and for that this with will have from your you our are was were been has had not but they them their there here what when where which who whom how all any can could would should about into over after before more most some such than then too very just also happy please thanks thank regards best dear hi hello yes still need needs make made take taken give given get got send sent share shared check checked follow followed provide provided prepare prepared submit submitted apply applied update updated create created write written reply replied schedule scheduled review reviewed include included add added fix fixed finish finished report reported look confirm investigate test tested case study let us we'll i'll we're i'm`.split(/\s+/));
 
 export function keywords(quote, n = 6) {
@@ -43,7 +49,7 @@ Return strict JSON only: {"verdict":"kept"|"no_evidence","evidence":[{"id":"<can
 export async function runDefense(db, promise, source, { log = () => {} } = {}) {
   const kw = keywords(promise.quote);
   const kwq = kw.join(' ');
-  const since = (source?.created_at || promise.created_at || '2026-01-01').slice(0, 10);
+  const since = isoDate(source?.created_at || promise.created_at);
   const searches = [];
   const candidates = [];
   const seen = new Set();
@@ -58,7 +64,7 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
   // 1) GitHub issues / PRs by the author after the promise date
   try {
     const q = `author:${OWNER} ${kwq} created:>=${since}`;
-    const r = await ghGet(`/search/issues?q=${encodeURIComponent(q)}&per_page=6`);
+    const r = await ghGet(`/search/issues?q=${encodeURIComponent(q)}&per_page=5`);
     const items = r.items || [];
     searches.push({ engine: 'github-issues', q, results: items.length });
     for (const it of items) {
@@ -74,30 +80,32 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
     searches.push({ engine: 'github-issues', q: kwq, error: String(e.message || e).slice(0, 120) });
   }
 
-  // 2) GitHub commits by the author after the promise date
-  try {
-    const q = `author:${OWNER} ${kwq} author-date:>=${since}`;
-    const r = await ghGet(`/search/commits?q=${encodeURIComponent(q)}&per_page=6`);
-    const items = r.items || [];
-    searches.push({ engine: 'github-commits', q, results: items.length });
-    for (const it of items) {
-      const repo = it.repository?.full_name;
-      if (!repo || (await isPrivateRepo(repo))) continue;
-      const sha = it.sha || '';
-      addCandidate({
-        id: `gh:${repo}@${sha.slice(0, 12)}`, kind: 'github', url: it.html_url, date: it.commit?.author?.date || '',
-        text: it.commit?.message || '', title: (it.commit?.message || '').split('\n')[0].slice(0, 80), meta: { type: 'commit', repo, sha },
-      });
+  // 2) GitHub commits by the author after the promise date (only if the issue/PR search found nothing)
+  if (candidates.length === 0) {
+    try {
+      const q = `author:${OWNER} ${kwq} author-date:>=${since}`;
+      const r = await ghGet(`/search/commits?q=${encodeURIComponent(q)}&per_page=5`);
+      const items = r.items || [];
+      searches.push({ engine: 'github-commits', q, results: items.length });
+      for (const it of items) {
+        const repo = it.repository?.full_name;
+        if (!repo || (await isPrivateRepo(repo))) continue;
+        const sha = it.sha || '';
+        addCandidate({
+          id: `gh:${repo}@${sha.slice(0, 12)}`, kind: 'github', url: it.html_url, date: it.commit?.author?.date || '',
+          text: it.commit?.message || '', title: (it.commit?.message || '').split('\n')[0].slice(0, 80), meta: { type: 'commit', repo, sha },
+        });
+      }
+    } catch (e) {
+      coverageFailed = true;
+      searches.push({ engine: 'github-commits', q: kwq, error: String(e.message || e).slice(0, 120) });
     }
-  } catch (e) {
-    coverageFailed = true;
-    searches.push({ engine: 'github-commits', q: kwq, error: String(e.message || e).slice(0, 120) });
   }
 
   // 3) Gmail search (sent + received) after the promise date
   if (kw.length > 0) {
     try {
-      const r = await relaySearch({ q: kwq, after: since, limit: 12 });
+      const r = await relaySearch({ q: kwq, after: since, limit: 3 });
       const msgs = r.messages || [];
       searches.push({ engine: 'gmail', q: kwq, results: msgs.length });
       for (const m of msgs) {
@@ -119,7 +127,7 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
     try {
       const out = await chatJSON([
         { role: 'system', content: DEFENSE_SYSTEM },
-        { role: 'user', content: `PROMISE (verbatim, made ${(source?.created_at || '').slice(0, 10)}):\n"${promise.quote}"\n\nCANDIDATES:\n${candText.slice(0, 9000)}` },
+        { role: 'user', content: `PROMISE (verbatim, made ${isoDate(source?.created_at)}):\n"${promise.quote}"\n\nCANDIDATES:\n${candText.slice(0, 9000)}` },
       ], { maxTokens: 500, temperature: 0 });
       kept = out?.verdict === 'kept';
       note = String(out?.note || '').slice(0, 160);

@@ -6,31 +6,57 @@ function headers() {
   return h;
 }
 
+// Small concurrency gate so we do not trip the provider's per-minute limits.
+let active = 0;
+const waiters = [];
+const MAX_CONCURRENT = Number(process.env.LLM_MAX_CONCURRENT || 3);
+async function acquire() {
+  if (active < MAX_CONCURRENT) { active++; return; }
+  await new Promise((r) => waiters.push(r));
+  active++;
+}
+function release() {
+  active--;
+  const next = waiters.shift();
+  if (next) next();
+}
+
 export async function chat(messages, { maxTokens = 1200, temperature = 0.1, timeoutMs = 90000 } = {}) {
   if (!LLM_BASE_URL) throw new Error('LLM_BASE_URL not configured');
   const body = JSON.stringify({ model: LLM_MODEL, messages, max_tokens: maxTokens, temperature });
-  let lastErr;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch(`${LLM_BASE_URL}/chat/completions`, { method: 'POST', headers: headers(), body, signal: ctrl.signal });
-      clearTimeout(t);
-      if (!res.ok) {
-        const txt = await res.text().catch(() => '');
-        throw new Error(`LLM HTTP ${res.status}: ${txt.slice(0, 200)}`);
+  await acquire();
+  try {
+    let lastErr;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(`${LLM_BASE_URL}/chat/completions`, { method: 'POST', headers: headers(), body, signal: ctrl.signal });
+        clearTimeout(t);
+        if (!res.ok) {
+          const txt = await res.text().catch(() => '');
+          const err = new Error(`LLM HTTP ${res.status}: ${txt.slice(0, 200)}`);
+          if ((res.status === 429 || res.status >= 500) && attempt < 4) {
+            await new Promise((r) => setTimeout(r, 4000 * Math.pow(2, attempt)));
+            continue;
+          }
+          throw err;
+        }
+        const j = await res.json();
+        const content = j?.choices?.[0]?.message?.content;
+        if (typeof content !== 'string') throw new Error('LLM: no content');
+        return content;
+      } catch (e) {
+        clearTimeout(t);
+        lastErr = e;
+        if (attempt >= 4) break;
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
       }
-      const j = await res.json();
-      const content = j?.choices?.[0]?.message?.content;
-      if (typeof content !== 'string') throw new Error('LLM: no content');
-      return content;
-    } catch (e) {
-      clearTimeout(t);
-      lastErr = e;
-      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
     }
+    throw lastErr;
+  } finally {
+    release();
   }
-  throw lastErr;
 }
 
 export function parseJsonLoose(text) {

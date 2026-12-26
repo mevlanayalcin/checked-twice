@@ -85,6 +85,15 @@ function parseMessage(m, { withBody = true } = {}) {
 }
 
 const listCache = new Map();
+const msgCache = new Map();
+async function getMessageCached(id) {
+  const hit = msgCache.get(id);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.msg;
+  const m = await gapi(`/messages/${id}?format=full`, { isGet: true });
+  const parsed = parseMessage(m);
+  msgCache.set(id, { at: Date.now(), msg: parsed });
+  return parsed;
+}
 async function listIds(q, max = 500) {
   const hit = listCache.get(q);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.ids;
@@ -115,8 +124,7 @@ async function handle(url, res) {
   if (p === '/get') {
     const id = url.searchParams.get('id') || '';
     if (!/^[a-f0-9]{10,24}$/i.test(id)) return send(res, 400, { error: 'bad id' });
-    const m = await gapi(`/messages/${id}?format=full`, { isGet: true });
-    return send(res, 200, parseMessage(m));
+    return send(res, 200, await getMessageCached(id));
   }
   if (p === '/sent') {
     const after = gdate(url.searchParams.get('after') || '2026-01-01');
@@ -126,7 +134,7 @@ async function handle(url, res) {
     const ids = await listIds(`in:sent after:${after} before:${before}`);
     const slice = ids.slice(page * limit, page * limit + limit);
     const messages = [];
-    for (const id of slice) messages.push(parseMessage(await gapi(`/messages/${id}?format=full`, { isGet: true })));
+    for (const id of slice) messages.push(await getMessageCached(id));
     return send(res, 200, { total: ids.length, page, limit, hasMore: (page + 1) * limit < ids.length, messages });
   }
   if (p === '/thread') {
@@ -147,7 +155,7 @@ async function handle(url, res) {
     const limit = Math.min(30, Math.max(1, Number(url.searchParams.get('limit') || 15)));
     const ids = (await listIds(full, 200)).slice(0, limit);
     const messages = [];
-    for (const id of ids) messages.push(parseMessage(await gapi(`/messages/${id}?format=full`, { isGet: true })));
+    for (const id of ids) messages.push(await getMessageCached(id));
     return send(res, 200, { q: full, total: ids.length, messages });
   }
   return send(res, 404, { error: 'not found' });

@@ -33,8 +33,9 @@ Built for **Fly.io Hack-mas 2026** (Dec 26, 2026 – Jan 1, 2027).
 | Read GitHub activity, post owner-approved replies | **GitHub** (OAuth, `repo` + `read:org`, prefix `santa`) | OAuth token stored by Sprites; gateway injects it |
 | Prosecutor / Defense / Judge LLM | **Custom API** → Azure Foundry `DeepSeek-V4.1-Flash-1017` (custom header `api-key`) | key stored by Sprites; gateway injects it |
 | Read sent mail / thread / search | **Custom API** → read-only Gmail relay on the dev box (HTTPS, bearer secret) | relay secret stored by Sprites; the Gmail OAuth token stays in the relay, off the Sprite |
+| "Hear Santa read this charge" (TTS, only after a click) | **Deepgram** (`/v1/speak`, Aura-2) | Deepgram API key stored by Sprites; gateway injects it |
 
-From inside the Sprite everything is called as `http://sprite.internal/v1/gateway/<provider>/<connection_id>/<path>` with no `Authorization` header. `grep`ing the Sprite for credential patterns finds nothing — see `scripts/scan-secrets.sh`.
+From inside the Sprite everything is called as `http://sprite.internal/v1/gateway/<provider>/<connection_id>/<path>` with no `Authorization` header. Connectors used: GitHub (OAuth), Custom API ×2 (Azure DeepSeek LLM, Gmail relay), Deepgram (TTS). `grep`ing the Sprite for credential patterns finds nothing — see `scripts/scan-secrets.sh`.
 
 The Gmail relay (`relay/relay.mjs`) is a fixed read-only proxy: `GET /sent`, `GET /thread`, `GET /search`, `GET /get`, `GET /ids`; bearer auth required (401 otherwise); HTTPS only; result caps; logs contain no message bodies.
 

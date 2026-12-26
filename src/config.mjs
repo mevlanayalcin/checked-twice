@@ -35,6 +35,9 @@ export const GH_TOKEN = process.env.GH_TOKEN || '';
 export const GMAIL_RELAY_URL = (process.env.GMAIL_RELAY_URL || '').replace(/\/+$/, '');
 export const GMAIL_RELAY_TOKEN = process.env.GMAIL_RELAY_TOKEN || '';
 
+export const DEEPGRAM_TTS_URL = process.env.DEEPGRAM_TTS_URL || '';
+export const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
+
 export const OWNER_PASSPHRASE = process.env.TWICE_PASSPHRASE || '';
 export const SESSION_SECRET = process.env.TWICE_SESSION_SECRET || '';
 

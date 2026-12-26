@@ -43,7 +43,7 @@ export function layout({ title, content, owner = false, ugly = false, lastSeen =
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Checked Twice — a Santa on a Fly.io Sprite that lists every promise you made this year and checks it twice. No quote, no charge.">
 <title>${esc(title)} · Checked Twice</title>
-<link rel="stylesheet" href="/static/knit.css">
+<link rel="stylesheet" href="/static/knit.css?v=3">
 </head>
 <body class="${ugly ? 'ugly' : ''}">
 <a class="skip" href="#ledger">Skip to the ledger</a>
@@ -68,7 +68,7 @@ ${content}
   <p>Every charge quotes its source byte-for-byte or is dropped. Care labels show the SHA-256 of the exact quote. <a href="/how">How he checks</a>.</p>
 </footer>
 <div class="thread-wrap" aria-hidden="true"><span class="thread-tag">Pull me</span><button type="button" class="thread" id="thread" aria-label="Pull the thread to toggle Ugly Mode" title="Pull the thread (or press U)"></button></div>
-<script src="/static/knit.js" defer></script>
+<script src="/static/knit.js?v=3" defer></script>
 </body>
 </html>`;
 }
@@ -81,7 +81,7 @@ function stitchRow(colorVar, n = 40) {
   return `<div class="stitch-row" aria-hidden="true">${cells.join('')}</div>`;
 }
 
-export function homePage({ promises, counts, owner, wake, lastSeen, dropped, total, lastRound }) {
+export function homePage({ promises, counts, owner, wake, lastSeen, dropped, total, lastRound, ugly = false }) {
   const sections = [
     { state: 'Still owed', heading: 'Coal pending', blurb: 'Explicit promises with no deadline given, at least 30 days old, and no fulfilment evidence after an adequate search.' },
     { state: 'Broken', heading: 'Broken', blurb: 'A deadline passed and no evidence of fulfilment was found. Every broken receipt shows exactly what was searched.' },
@@ -138,7 +138,7 @@ export function homePage({ promises, counts, owner, wake, lastSeen, dropped, tot
   const content = `${sweater}
   ${empty || listSections}
   <section class="lastround"><p>Last round: ${esc(lastRound || 'not yet')} · <a href="/how">how the check works</a> · <a href="/api/summary">summary JSON</a></p></section>`;
-  return layout({ title: 'The ledger', content, owner, lastSeen, wake });
+  return layout({ title: 'The ledger', content, owner, lastSeen, wake, ugly });
 }
 
 export function receiptPage({ promise, source, evidence, owner, wake, lastSeen, draft, csrf, ugly }) {
@@ -191,6 +191,7 @@ export function receiptPage({ promise, source, evidence, owner, wake, lastSeen, 
     <h3>Evidence</h3>
     ${evRows}
     <p class="care-motto">100% verbatim · check twice · do not tumble-dry</p>
+    <div class="speak-row"><button type="button" class="btn speak-btn" data-audio="/speak/${esc(promise.id)}.mp3">Hear Santa read this charge</button><span class="muted speak-note">voice via Deepgram connector</span></div>
   </article>
   ${canSee ? `<p class="rawlink"><a href="/raw/${esc(promise.id)}">Open the raw source (quote highlighted)</a></p>` : ''}
   ${makeRight}`;

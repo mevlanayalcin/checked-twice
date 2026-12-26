@@ -10,16 +10,22 @@ function headers() {
   return h;
 }
 
-export async function ghGet(path, { timeoutMs = 25000 } = {}) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(`${GH_API_BASE}${path}`, { headers: headers(), signal: ctrl.signal });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`GitHub ${res.status} ${path}: ${text.slice(0, 160)}`);
-    return text ? JSON.parse(text) : null;
-  } finally {
-    clearTimeout(t);
+export async function ghGet(path, { timeoutMs = 25000, retries = 3 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${GH_API_BASE}${path}`, { headers: headers(), signal: ctrl.signal });
+      const text = await res.text();
+      if ((res.status === 403 || res.status === 429) && /rate limit|secondary/i.test(text) && attempt < retries) {
+        await new Promise((r) => setTimeout(r, 20000 * (attempt + 1)));
+        continue;
+      }
+      if (!res.ok) throw new Error(`GitHub ${res.status} ${path}: ${text.slice(0, 160)}`);
+      return text ? JSON.parse(text) : null;
+    } finally {
+      clearTimeout(t);
+    }
   }
 }
 

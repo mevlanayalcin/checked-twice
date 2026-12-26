@@ -17,7 +17,7 @@ export function stateCounts(db) {
   return out;
 }
 
-export async function runRound({ skipIngest = false, judgeLimit = 40, proseLimit = 120, log = console.log } = {}) {
+export async function runRound({ skipIngest = false, judgeLimit = 40, proseLimit = 120, forceJudge = false, log = console.log } = {}) {
   const db = openDb();
   const started = nowIso();
   const runId = Number(db.prepare('INSERT INTO runs (started_at) VALUES (?)').run(started).lastInsertRowid);
@@ -30,20 +30,38 @@ export async function runRound({ skipIngest = false, judgeLimit = 40, proseLimit
     stats.prosecutor = await runProsecutor(db, { limit: proseLimit, log });
 
     const staleBefore = new Date(Date.now() - 12 * 3600 * 1000).toISOString();
-    const promises = db.prepare(`
-      SELECT p.*, s.text AS source_text, s.created_at AS source_created_at, s.kind AS source_kind, s.url AS source_url
-      FROM promises p JOIN sources s ON s.id = p.source_id
-      WHERE p.state != 'Kept' AND (p.verdict_at IS NULL OR p.verdict_at < ?)
-      ORDER BY p.created_at LIMIT ?`).all(staleBefore, judgeLimit);
+    const promises = forceJudge
+      ? db.prepare(`
+          SELECT p.*, s.text AS source_text, s.created_at AS source_created_at, s.kind AS source_kind, s.url AS source_url
+          FROM promises p JOIN sources s ON s.id = p.source_id
+          WHERE p.state != 'Kept'
+          ORDER BY p.created_at LIMIT ?`).all(judgeLimit)
+      : db.prepare(`
+          SELECT p.*, s.text AS source_text, s.created_at AS source_created_at, s.kind AS source_kind, s.url AS source_url
+          FROM promises p JOIN sources s ON s.id = p.source_id
+          WHERE p.state != 'Kept' AND (p.verdict_at IS NULL OR p.verdict_at < ?)
+          ORDER BY p.created_at LIMIT ?`).all(staleBefore, judgeLimit);
 
     let judged = 0, keptN = 0;
-    for (const p of promises) {
-      const source = { created_at: p.source_created_at, kind: p.source_kind, url: p.source_url };
-      const dres = await runDefense(db, p, source, { log });
-      const jres = await judgePromise(db, p, source, dres);
-      judged++;
-      if (jres.state === 'Kept') keptN++;
+    const CONCURRENCY = Number(process.env.TWICE_CONCURRENCY || 4);
+    let idx = 0;
+    async function worker() {
+      for (;;) {
+        const my = idx++;
+        if (my >= promises.length) return;
+        const p = promises[my];
+        const source = { created_at: p.source_created_at, kind: p.source_kind, url: p.source_url };
+        try {
+          const dres = await runDefense(db, p, source, { log });
+          const jres = await judgePromise(db, p, source, dres);
+          judged++;
+          if (jres.state === 'Kept') keptN++;
+        } catch (e) {
+          log(`judge error ${p.id}: ${String(e.message || e).slice(0, 120)}`);
+        }
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(1, promises.length)) }, () => worker()));
     stats.judged = judged;
     stats.kept = keptN;
     stats.states = stateCounts(db);
@@ -65,5 +83,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     skipIngest: flag('--skip-ingest'),
     judgeLimit: Number(opt('--judge-limit', 40)),
     proseLimit: Number(opt('--pros-limit', 120)),
+    forceJudge: flag('--force'),
   }).catch((e) => { console.error(e); process.exit(1); });
 }

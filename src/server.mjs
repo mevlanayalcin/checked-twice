@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, logEvent, getMeta, setMeta, nowIso } from './db.mjs';
-import { OWNER, OWNER_PASSPHRASE, SESSION_SECRET } from './config.mjs';
+import { OWNER, OWNER_PASSPHRASE, SESSION_SECRET, DEEPGRAM_TTS_URL, DEEPGRAM_API_KEY } from './config.mjs';
 import { homePage, receiptPage, rawPage, howPage, loginPage, notFoundPage, esc } from './ui.mjs';
 import { chat } from './llm.mjs';
 import { ghGet, ghPost } from './gh.mjs';
@@ -61,7 +61,7 @@ function staticFile(c, name, type) {
   const file = path.join(__dirname, 'static', name);
   if (!fs.existsSync(file)) return c.text('not found', 404);
   c.header('Content-Type', type);
-  c.header('Cache-Control', 'public, max-age=300');
+  c.header('Cache-Control', 'public, max-age=60');
   return c.body(fs.readFileSync(file));
 }
 
@@ -93,7 +93,7 @@ app.get('/', (c) => {
   const s = summary(db);
   const html = homePage({
     promises, counts: s.counts, owner, wake: wakeStats(db), lastSeen: lastSeen(db),
-    dropped: s.dropped, total: s.total, lastRound: s.lastRound,
+    dropped: s.dropped, total: s.total, lastRound: s.lastRound, ugly,
   });
   return c.html(html);
 });
@@ -186,6 +186,36 @@ app.post('/send-reply/:id', async (c) => {
   db.prepare('UPDATE promises SET reply_sent_at = ?, reply_url = ? WHERE id = ?').run(nowIso(), posted?.html_url || '', p.id);
   logEvent(db, 'reply_sent', `${p.id} ${posted?.html_url || ''}`);
   return c.redirect(`/receipt/${p.id}`);
+});
+
+
+// Santa reads the charge aloud (Deepgram TTS through the connector gateway; audio only after a click).
+app.get('/speak/:id', async (c) => {
+  const id = c.req.param('id').replace(/\.mp3$/, '');
+  const owner = isOwner(c);
+  const p = db.prepare(`SELECT p.*, s.kind FROM promises p JOIN sources s ON s.id = p.source_id WHERE p.id = ?`).get(id);
+  if (!p) return c.text('not found', 404);
+  if (!DEEPGRAM_TTS_URL) return c.text('tts not configured', 503);
+  const privateItem = p.kind === 'gmail' && !owner;
+  const clean = (t) => String(t || '').replace(/[`*_>#]/g, '').replace(/\s+/g, ' ').trim();
+  const line = privateItem
+    ? `A private email promise. ${p.state}. No quote, no charge.`
+    : `${clean(p.quote)}. Verdict: ${p.state}. No quote, no charge.`;
+  const audioSha = sha256Hex(line).slice(0, 24);
+  const audioFile = path.join(process.env.TWICE_ROOT || path.join(process.env.HOME || '.', 'twice'), 'audio', audioSha + '.mp3');
+  if (!fs.existsSync(audioFile)) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (DEEPGRAM_API_KEY) headers.Authorization = `Token ${DEEPGRAM_API_KEY}`;
+    const res = await fetch(DEEPGRAM_TTS_URL, { method: 'POST', headers, body: JSON.stringify({ text: line.slice(0, 900) }) });
+    if (!res.ok) return c.text('tts failed: ' + (await res.text()).slice(0, 120), 502);
+    const buf = Buffer.from(await res.arrayBuffer());
+    fs.mkdirSync(path.dirname(audioFile), { recursive: true });
+    fs.writeFileSync(audioFile, buf);
+    logEvent(db, 'tts', `${p.id} ${buf.length}b`);
+  }
+  c.header('Content-Type', 'audio/mpeg');
+  c.header('Cache-Control', 'public, max-age=3600');
+  return c.body(fs.readFileSync(audioFile));
 });
 
 app.notFound((c) => c.html(notFoundPage(), 404));

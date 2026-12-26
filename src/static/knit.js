@@ -48,6 +48,7 @@
     if (on) { ensureSnow(); if (play) jingle(); }
   }
 
+  if (body.classList.contains('ugly')) ensureSnow();
   if (btn) btn.addEventListener('click', () => setUgly(!body.classList.contains('ugly'), { play: true }));
 
   // pull the thread: drag it down/left, or click / tap it
@@ -79,6 +80,21 @@
       if (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
       setUgly(!body.classList.contains('ugly'), { play: true });
     }
+  });
+
+  // Hear Santa read the charge (audio starts only after this click)
+  let currentAudio = null;
+  document.querySelectorAll('.speak-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (currentAudio) { currentAudio.pause(); }
+      b.disabled = true;
+      const old = b.textContent;
+      b.textContent = 'Reading…';
+      currentAudio = new Audio(b.dataset.audio + '?t=' + Date.now());
+      currentAudio.onended = () => { b.disabled = false; b.textContent = old; };
+      currentAudio.onerror = () => { b.disabled = false; b.textContent = old; };
+      currentAudio.play().catch(() => { b.disabled = false; b.textContent = old; });
+    });
   });
 
   // copy buttons for SHA hashes
