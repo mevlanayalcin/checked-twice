@@ -12,9 +12,11 @@ function isoDate(v, fallback = '2026-01-01') {
 
 const STOP = new Set(`the and for that this with will have from your you our are was were been has had not but they them their there here what when where which who whom how all any can could would should about into over after before more most some such than then too very just also happy please thanks thank regards best dear hi hello yes still need needs make made take taken give given get got send sent share shared check checked follow followed provide provided prepare prepared submit submitted apply applied update updated create created write written reply replied schedule scheduled review reviewed include included add added fix fixed finish finished report reported look confirm investigate test tested case study let us we'll i'll we're i'm`.split(/\s+/));
 
-export function keywords(quote, n = 6) {
+export function keywords(quote, n = 3) {
   const words = String(quote).toLowerCase().replace(/[^a-z0-9\s@._-]/g, ' ').split(/\s+/).filter((w) => w.length >= 4 && !STOP.has(w));
-  return [...new Set(words)].slice(0, n);
+  const uniq = [...new Set(words)];
+  const score = (w) => (w.length >= 8 ? 3 : w.length >= 6 ? 2 : 1) + (/[0-9_.-]/.test(w) ? 3 : 0);
+  return uniq.sort((a, b) => score(b) - score(a)).slice(0, n);
 }
 
 const repoPrivateCache = new Map();
@@ -57,6 +59,7 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
 
   const addCandidate = (c) => {
     if (seen.has(c.id) || !c.text || c.text.length < 10) return;
+    if (c.id === promise.source_id) return; // never treat the promise's own source as evidence
     seen.add(c.id);
     candidates.push(c);
   };
@@ -135,6 +138,7 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
         const c = candidates.find((x) => x.id === ev.id);
         if (!c) continue;
         const quote = String(ev.quote || '').trim();
+        if (promise.quote.includes(quote) || quote.includes(promise.quote)) continue; // self-quote is not evidence
         const v = verifyQuote(c.text, quote);
         if (!v.ok) continue;
         evidence.push({ source_id: c.id, quote, quote_sha: v.sha, url: c.url, candidate: c });

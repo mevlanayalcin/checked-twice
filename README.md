@@ -67,6 +67,15 @@ The default interface is a restrained knitted ledger: cream wool, ink red, pine 
 
 Pull the loose thread in the corner (drag it, click/tap it, press `U`, or open `?ugly=1`) and the same ledger re-knits in clashing neon: blinking lights, tinsel stripes, a marquee, snow, a jingle (only after a click) and Comic Sans. The data and receipts are identical. `prefers-reduced-motion` disables the animation.
 
+## Real numbers (post-ingest, live DB)
+
+- Sources ingested: **882** (GitHub public activity + candidate sent mail). Promises extracted: **72**.
+- **Dropped charges: 24** — quotes that failed the byte-exact SHA-256 check never reach the list.
+- Verdicts: **Still owed 26 · Broken 1 · Kept 1 · Open 40 · Unclear 4**.
+- Hand-verified naughty (Still owed + Broken): **27** (≥ 5, so the Coal pending list leads the ledger).
+- Hero item: `mevlanayalcin/yanki#2` "Keep a `results/README.md` table: model, date, span accuracy, …" — Still owed (no deadline, 37 days old; `results/` does not exist). A real reply was posted through Make-it-right (marker `<!-- checked-twice:5c4f9c339a09436e -->`).
+- Wake latency (measured from outside, n=20): WAKE_LINE
+
 ## Data gate (hand-labeled, before UI work)
 
 - 2026 sent mail: 591 messages; random sample of 50 (seed 42), full bodies hand-labeled → 4/50 (8%) genuine personal commitments → extrapolated ~47 (95% CI wide, ~13–114). The real count in the UI is the post-ingest count, not the extrapolation.

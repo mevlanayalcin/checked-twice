@@ -6,7 +6,8 @@ const JUDGE_SYSTEM = `You are the Judge in "Checked Twice". Weigh only the verif
 Return strict JSON only: {"kept": true|false, "confidence": 0.0-1.0, "reasoning": "<=160 chars", "flip_condition": "<=80 chars: the one piece of evidence that would reverse your verdict"}`;
 
 export async function judgePromise(db, promise, source, { searches = [], evidenceCount = 0, kept = false, note = '', coverageFailed = false } = {}) {
-  const evRows = db.prepare('SELECT source_id, quote, url FROM evidence WHERE promise_id = ?').all(promise.id);
+  const evRows = db.prepare('SELECT source_id, quote, url FROM evidence WHERE promise_id = ?').all(promise.id)
+    .filter((e) => !(String(promise.quote).includes(e.quote) || String(e.quote).includes(promise.quote)));
   let confidence = 0;
   let reasoning = note || '';
   let flip = '';
