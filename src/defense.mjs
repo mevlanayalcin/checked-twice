@@ -1,8 +1,9 @@
-import { ghGet } from './gh.mjs';
-import { relaySearch } from './gmail.mjs';
-import { chatJSON } from './llm.mjs';
-import { putBlob, verifyQuote } from './verifier.mjs';
+import { ghGet as defaultGhGet } from './gh.mjs';
+import { relaySearch as defaultRelaySearch } from './gmail.mjs';
+import { chatJSON as defaultChatJSON } from './llm.mjs';
+import { putBlob as defaultPutBlob, verifyQuote } from './verifier.mjs';
 import { OWNER } from './config.mjs';
+import { isPublicSourceKind } from './visibility.mjs';
 
 function isoDate(v, fallback = '2026-01-01') {
   const d = new Date(v || '');
@@ -20,19 +21,19 @@ export function keywords(quote, n = 2) {
 }
 
 const repoPrivateCache = new Map();
-async function isPrivateRepo(full) {
-  if (repoPrivateCache.has(full)) return repoPrivateCache.get(full);
+async function isPrivateRepo(full, ghGetFn = defaultGhGet, cache = repoPrivateCache) {
+  if (cache.has(full)) return cache.get(full);
   try {
-    const r = await ghGet(`/repos/${full}`);
-    repoPrivateCache.set(full, !!r.private);
+    const r = await ghGetFn(`/repos/${full}`);
+    cache.set(full, !!r.private);
   } catch {
-    repoPrivateCache.set(full, true);
+    cache.set(full, true);
   }
-  return repoPrivateCache.get(full);
+  return cache.get(full);
 }
 
-function upsertSourceRow(db, s) {
-  const blobSha = putBlob(s.text);
+function upsertSourceRow(db, s, putBlobFn = defaultPutBlob) {
+  const blobSha = putBlobFn(s.text);
   const exists = db.prepare('SELECT id FROM sources WHERE id = ?').get(s.id);
   if (!exists) {
     db.prepare('INSERT INTO sources (id, kind, url, author, created_at, text, blob_sha, meta) VALUES (?,?,?,?,?,?,?,?)')
@@ -48,7 +49,14 @@ Rules:
 - Do not invent, paraphrase, or merge text from different candidates.
 Return strict JSON only: {"verdict":"kept"|"no_evidence","evidence":[{"id":"<candidate id>","quote":"..."}],"note":"<=120 chars"}`;
 
-export async function runDefense(db, promise, source, { log = () => {} } = {}) {
+export async function runDefense(db, promise, source, {
+  log = () => {},
+  ghGet = defaultGhGet,
+  relaySearch = defaultRelaySearch,
+  chatJSON = defaultChatJSON,
+  putBlob = defaultPutBlob,
+  repoCache = ghGet === defaultGhGet ? repoPrivateCache : new Map(),
+} = {}) {
   const kw = keywords(promise.quote);
   const kwq = kw.join(' ');
   const since = isoDate(source?.created_at || promise.created_at);
@@ -56,6 +64,8 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
   const candidates = [];
   const seen = new Set();
   let coverageFailed = false;
+  const sourceKind = source?.kind ?? promise?.kind;
+  const allowPrivateMailSearch = sourceKind === 'gmail';
 
   let smeta = {};
   try { smeta = typeof source?.meta === 'string' ? JSON.parse(source.meta || '{}') : (source?.meta || {}); } catch {}
@@ -68,7 +78,7 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
   };
 
   // 0) Later comments in the SAME GitHub thread (where a follow-up usually lands)
-  if (smeta.repo && smeta.number) {
+  if (smeta.repo && smeta.number && !(await isPrivateRepo(smeta.repo, ghGet, repoCache))) {
     try {
       const comments = await ghGet(`/repos/${smeta.repo}/issues/${smeta.number}/comments?per_page=100`);
       const later = (Array.isArray(comments) ? comments : []).filter((c) => (c.user?.login || '') === OWNER && (c.created_at || '') > (source?.created_at || promise.created_at || ''));
@@ -86,7 +96,7 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
   }
 
   // 0b) GitHub PR timeline: when did it leave Draft? (for "before moving #N out of Draft" promises)
-  if (smeta.repo && smeta.number && /draft/i.test(promise.quote)) {
+  if (smeta.repo && smeta.number && /draft/i.test(promise.quote) && !(await isPrivateRepo(smeta.repo, ghGet, repoCache))) {
     try {
       const tl = await ghGet(`/repos/${smeta.repo}/issues/${smeta.number}/timeline?per_page=100`);
       const ready = (Array.isArray(tl) ? tl : []).filter((e) => e.event === 'ready_for_review');
@@ -104,7 +114,7 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
     searches.push({ engine: 'github-issues', q, results: items.length });
     for (const it of items) {
       const repo = (it.repository_url || '').split('/repos/')[1];
-      if (!repo || (await isPrivateRepo(repo))) continue;
+      if (!repo || (await isPrivateRepo(repo, ghGet, repoCache))) continue;
       addCandidate({
         id: `gh:${repo}#${it.number}`, kind: 'github', url: it.html_url, date: it.created_at,
         text: `${it.title || ''}\n\n${it.body || ''}`.trim(), title: it.title || '', meta: { type: it.pull_request ? 'pr' : 'issue', repo, number: it.number, title: it.title || '' },
@@ -124,7 +134,7 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
       searches.push({ engine: 'github-commits', q, results: items.length });
       for (const it of items) {
         const repo = it.repository?.full_name;
-        if (!repo || (await isPrivateRepo(repo))) continue;
+        if (!repo || (await isPrivateRepo(repo, ghGet, repoCache))) continue;
         const sha = it.sha || '';
         addCandidate({
           id: `gh:${repo}@${sha.slice(0, 12)}`, kind: 'github', url: it.html_url, date: it.commit?.author?.date || '',
@@ -137,8 +147,8 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
     }
   }
 
-  // 3) Gmail search (sent + received) after the promise date
-  if (kw.length > 0) {
+  // 3) Gmail search (sent + received) — NEVER attach private Gmail candidates to public GitHub promises
+  if (allowPrivateMailSearch && kw.length > 0) {
     try {
       const r = await relaySearch({ q: kwq, after: since, limit: 3 });
       const msgs = r.messages || [];
@@ -169,6 +179,7 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
       for (const ev of out?.evidence || []) {
         const c = candidates.find((x) => x.id === ev.id);
         if (!c) continue;
+        if (!allowPrivateMailSearch && !isPublicSourceKind(c.kind)) continue;
         const quote = String(ev.quote || '').trim();
         if (promise.quote.includes(quote) || quote.includes(promise.quote)) continue; // self-quote is not evidence
         const v = verifyQuote(c.text, quote);
@@ -185,7 +196,7 @@ export async function runDefense(db, promise, source, { log = () => {} } = {}) {
   db.prepare('DELETE FROM evidence WHERE promise_id = ?').run(promise.id);
   for (const ev of evidence) {
     const c = ev.candidate;
-    upsertSourceRow(db, { id: c.id, kind: c.kind, url: c.url, author: c.kind === 'gmail' ? 'me' : OWNER, created_at: c.date, text: c.text, meta: c.meta });
+    upsertSourceRow(db, { id: c.id, kind: c.kind, url: c.url, author: c.kind === 'gmail' ? 'me' : OWNER, created_at: c.date, text: c.text, meta: c.meta }, putBlob);
     db.prepare('INSERT INTO evidence (promise_id, kind, source_id, quote, quote_sha, url, created_at) VALUES (?,?,?,?,?,?,?)')
       .run(promise.id, 'support', ev.source_id, ev.quote, ev.quote_sha, ev.url, new Date().toISOString());
   }

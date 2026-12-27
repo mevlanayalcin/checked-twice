@@ -1,5 +1,14 @@
 import { knitSvg } from './knitfont.mjs';
 import { ageDays } from './text.mjs';
+import {
+  isPublicEvidenceRow,
+  isPublicGithubUrl,
+  isPublicPromise,
+  isPublicSourceKind,
+  isReasoningTainted,
+  parseSearches,
+  sanitizeSearchesForPublic,
+} from './visibility.mjs';
 
 export function esc(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -9,11 +18,14 @@ export const STATE_CLASS = {
   Kept: 'kept', Broken: 'broken', 'Still owed': 'still-owed', Open: 'open', Unclear: 'unclear',
 };
 
-export function stateLabel(state, promise) {
+export function stateLabel(state, promise, { canSee = true } = {}) {
   if (state === 'Still owed') return `Still owed · no deadline given, ${ageDays(promise.created_at)} days old`;
   if (state === 'Broken') return 'Broken · deadline passed, no evidence found';
   if (state === 'Kept') return 'Kept · quoted evidence';
-  if (state === 'Open') return promise.deadline_iso ? `Open · due ${String(promise.deadline_iso).slice(0, 10)}` : 'Open · less than 30 days old';
+  if (state === 'Open') {
+    if (!canSee) return 'Open · details redacted';
+    return promise.deadline_iso ? `Open · due ${String(promise.deadline_iso).slice(0, 10)}` : 'Open · less than 30 days old';
+  }
   return 'Unclear · not enough coverage to judge';
 }
 
@@ -81,7 +93,12 @@ function stitchRow(colorVar, n = 40) {
   return `<div class="stitch-row" aria-hidden="true">${cells.join('')}</div>`;
 }
 
-export function homePage({ promises, counts, owner, wake, lastSeen, dropped, total, lastRound, ugly = false }) {
+function resolveIsPublic(promise) {
+  if (typeof promise?.is_public === 'boolean') return promise.is_public;
+  return isPublicPromise(promise);
+}
+
+export function homePage({ promises, counts, owner = false, wake, lastSeen, dropped, total, lastRound, ugly = false }) {
   const sections = [
     { state: 'Still owed', heading: 'Coal pending', blurb: 'Explicit promises with no deadline given, at least 30 days old, and no fulfilment evidence after an adequate search.' },
     { state: 'Broken', heading: 'Broken', blurb: 'A deadline passed and no evidence of fulfilment was found. Every broken receipt shows exactly what was searched.' },
@@ -113,17 +130,22 @@ export function homePage({ promises, counts, owner, wake, lastSeen, dropped, tot
     if (!rows.length) return '';
     const cls = STATE_CLASS[state];
     const items = rows.map((p) => {
-      const privateItem = p.kind === 'gmail' && !owner;
-      const quoteTxt = privateItem ? '— private email · quote redacted —' : p.quote;
-      const src = privateItem ? '' : (p.kind === 'gmail' ? `<span class="src">email</span>` : `<a class="src" href="${esc(p.url || '#')}" rel="noopener">${esc(p.repo || 'github')}</a>`);
+      const isPublic = resolveIsPublic(p);
+      const canSee = Boolean(owner) || isPublic;
+      const quoteTxt = canSee ? p.quote : '— private source · quote redacted —';
+      const src = !canSee
+        ? ''
+        : (isPublicSourceKind(p.kind) && isPublicGithubUrl(p.url)
+          ? `<a class="src" href="${esc(p.url)}" rel="noopener">${esc(p.repo || 'github')}</a>`
+          : `<span class="src">${esc(p.kind === 'gmail' ? 'email' : (p.kind || 'private'))}</span>`);
       return `<li class="band state-${cls}">
         <span class="band-dot" aria-hidden="true"></span>
         <a class="band-link" href="/receipt/${esc(p.id)}">
           <span class="band-date">${fmtDate(p.created_at)}</span>
-          <span class="band-quote${privateItem ? ' redacted' : ''}">“${esc(quoteTxt)}”</span>
-          <span class="band-label">${esc(stateLabel(state, p))}</span>
+          <span class="band-quote${!canSee ? ' redacted' : ''}">“${esc(quoteTxt)}”</span>
+          <span class="band-label">${esc(stateLabel(state, p, { canSee }))}</span>
           ${src}
-          ${p.reply_sent_at ? '<span class="sent">Reply sent</span>' : ''}
+          ${canSee && p.reply_sent_at ? '<span class="sent">Reply sent</span>' : ''}
         </a>
       </li>`;
     }).join('');
@@ -142,20 +164,77 @@ export function homePage({ promises, counts, owner, wake, lastSeen, dropped, tot
   return layout({ title: 'The ledger', content, owner, lastSeen, wake, ugly });
 }
 
-export function receiptPage({ promise, source, evidence, owner, wake, lastSeen, draft, csrf, ugly }) {
-  const privateItem = promise.kind === 'gmail';
-  const canSee = !privateItem || owner;
-  const cls = STATE_CLASS[promise.state];
-  let searches = [];
-  try { searches = JSON.parse(promise.searches || '[]'); } catch {}
-  const searchRows = searches.length
-    ? `<ul class="searches">${searches.map((s) => `<li><code>${esc(s.engine)}</code> · <code>${esc(s.q || '')}</code> · ${s.error ? `<span class="err">error: ${esc(s.error)}</span>` : `${s.results ?? 0} results`}</li>`).join('')}</ul>`
-    : '<p class="muted">No searches recorded.</p>';
-  const evRows = evidence.length
-    ? `<ul class="evidence">${evidence.map((e) => `<li><blockquote>“${esc(canSee ? e.quote : '— redacted —')}”</blockquote><div class="ev-meta">${e.src_date ? `<strong>${fmtDate(e.src_date)}</strong> · ` : ''}${e.url ? `<a href="${esc(e.url)}" rel="noopener">${esc(e.url)}</a>` : ''} ${canSee ? `· <code>${esc(e.quote_sha || '')}</code>` : ''}</div></li>`).join('')}</ul>`
-    : '<p class="muted">No verified evidence quotes.</p>';
+export function receiptPage({
+  promise,
+  source,
+  searches: providedSearches,
+  evidence = [],
+  redactedEvidenceCount: providedRedactedCount,
+  owner = false,
+  wake,
+  lastSeen,
+  draft = '',
+  csrf = '',
+  ugly = false,
+}) {
+  const isPublic = resolveIsPublic(promise);
+  const canSee = Boolean(owner) || isPublic;
+  const cls = STATE_CLASS[promise.state] || 'unclear';
 
-  const makeRight = (owner && promise.kind === 'github') ? `
+  // Defense-in-depth: sanitize even if called directly without server projection
+  const rawSearches = providedSearches !== undefined ? parseSearches(providedSearches) : parseSearches(promise.searches);
+  const searches = owner
+    ? rawSearches
+    : sanitizeSearchesForPublic(rawSearches, { isPublic });
+
+  const visibleEvidence = owner
+    ? evidence
+    : (isPublic
+      ? evidence.filter((e) => (typeof e?.is_public === 'boolean' ? e.is_public && isPublicGithubUrl(e.url) : isPublicEvidenceRow(e)))
+      : []);
+  const redactedEvidenceCount = owner
+    ? 0
+    : (Number.isInteger(providedRedactedCount) && providedRedactedCount >= 0
+      ? providedRedactedCount
+      : Math.max(0, evidence.length - visibleEvidence.length));
+
+  const reasoningRedacted = owner
+    ? false
+    : (typeof promise.reasoning_redacted === 'boolean'
+      ? promise.reasoning_redacted
+      : (!isPublic || isReasoningTainted({ isPublic, rawSearches, evidence, reasoning: promise.reasoning })));
+  const visibleReasoning = owner
+    ? (promise.reasoning || null)
+    : (reasoningRedacted ? null : (promise.reasoning || null));
+
+  const searchRows = searches.length
+    ? `<ul class="searches">${searches.map((s) => {
+      if (!owner && (!isPublic || s.redacted)) {
+        return `<li><code>${esc(s.engine)}</code> · <span class="muted">${esc(s.status || 'checked')} (details redacted)</span></li>`;
+      }
+      if (!owner) {
+        const outcome = s.status === 'unavailable'
+          ? '<span class="err">search unavailable</span>'
+          : `${s.results ?? 0} results`;
+        return `<li><code>${esc(s.engine)}</code> · <code>${esc(s.q || '')}</code> · ${outcome}</li>`;
+      }
+      return `<li><code>${esc(s.engine)}</code> · <code>${esc(s.q || '')}</code> · ${s.error ? `<span class="err">error: ${esc(s.error)}</span>` : `${s.results ?? 0} results`}</li>`;
+    }).join('')}</ul>`
+    : '<p class="muted">No searches recorded.</p>';
+
+  const evParts = [];
+  if (visibleEvidence.length) {
+    evParts.push(`<ul class="evidence">${visibleEvidence.map((e) => {
+      const safeUrl = owner ? e.url : (isPublicGithubUrl(e.url) ? e.url : '');
+      return `<li><blockquote>“${esc(e.quote || '')}”</blockquote><div class="ev-meta">${e.src_date ? `<strong>${fmtDate(e.src_date)}</strong> · ` : ''}${safeUrl ? `<a href="${esc(safeUrl)}" rel="noopener">${esc(safeUrl)}</a>` : ''} · <code>${esc(e.quote_sha || '')}</code></div></li>`;
+    }).join('')}</ul>`);
+  }
+  if (!owner && redactedEvidenceCount > 0) {
+    evParts.push(`<p class="muted">${redactedEvidenceCount} private evidence item${redactedEvidenceCount === 1 ? '' : 's'} redacted on the public view.</p>`);
+  }
+  const evRows = evParts.length ? evParts.join('') : '<p class="muted">No verified evidence quotes.</p>';
+
+  const makeRight = (owner && isPublic) ? `
     <section class="make-right">
       <h3>Make it right</h3>
       ${promise.reply_sent_at ? `<p><strong>Reply sent</strong> · ${esc(promise.reply_url || '')} · ${fmtDate(promise.reply_sent_at)}</p>` : `
@@ -172,21 +251,37 @@ export function receiptPage({ promise, source, evidence, owner, wake, lastSeen, 
       <p class="muted">Posting a reply sets “Reply sent” — it does not make the promise Kept. Only a later check that finds quotable fulfilment evidence turns it Kept.</p>
     </section>` : '';
 
+  const deadlineHtml = !canSee
+    ? '<span class="muted">hidden for private items</span>'
+    : (promise.deadline_raw ? `${esc(promise.deadline_raw)} → ${fmtDate(promise.deadline_iso)}` : 'none given');
+
+  const sourceHtml = !canSee
+    ? 'private source'
+    : (isPublicSourceKind(promise.kind) && isPublicGithubUrl(source?.url)
+      ? `<a href="${esc(source.url)}" rel="noopener">${esc(source.url)}</a>`
+      : (owner && source?.url
+        ? `<a href="${esc(source.url)}" rel="noopener">${esc(promise.kind === 'gmail' ? 'sent email' : (promise.kind || 'source'))}</a>`
+        : esc(promise.kind || 'private source')));
+
+  const reasonHtml = visibleReasoning
+    ? `<p class="care-reason">Judge: ${esc(visibleReasoning)}</p>`
+    : (reasoningRedacted ? '<p class="care-reason muted">Judge: redacted on the public view.</p>' : '');
+
   const content = `<article class="care-label state-${cls}">
     <div class="care-top">
       <span class="care-verbatim">100% VERBATIM</span>
       <span class="care-state">${esc(promise.state)}</span>
     </div>
-    <blockquote class="care-quote">${canSee ? `“${esc(promise.quote)}”` : '— private email · quote redacted on the public view —'}</blockquote>
+    <blockquote class="care-quote">${canSee ? `“${esc(promise.quote)}”` : '— private source · quote redacted on the public view —'}</blockquote>
     <dl class="care-meta">
       <dt>Made</dt><dd>${fmtDate(promise.created_at)} (${fmtAge(promise.created_at)})</dd>
-      <dt>Deadline</dt><dd>${promise.deadline_raw ? `${esc(promise.deadline_raw)} → ${fmtDate(promise.deadline_iso)}` : 'none given'}</dd>
-      <dt>Source</dt><dd>${promise.kind === 'gmail' ? (owner ? `<a href="${esc(source?.url || '#')}" rel="noopener">sent email</a>` : 'private email') : `<a href="${esc(source?.url || '#')}" rel="noopener">${esc(source?.url || 'github')}</a>`}</dd>
+      <dt>Deadline</dt><dd>${deadlineHtml}</dd>
+      <dt>Source</dt><dd>${sourceHtml}</dd>
       <dt>SHA-256 of quote</dt><dd>${canSee ? `<code class="sha">${esc(promise.quote_sha)}</code>` : '<span class="muted">hidden for private items</span>'}</dd>
       <dt>Confidence</dt><dd>${promise.confidence != null ? Number(promise.confidence).toFixed(2) : '—'}</dd>
-      <dt>Verdict</dt><dd>${esc(stateLabel(promise.state, promise))}</dd>
+      <dt>Verdict</dt><dd>${esc(stateLabel(promise.state, promise, { canSee }))}</dd>
     </dl>
-    ${promise.reasoning ? `<p class="care-reason">Judge: ${esc(promise.reasoning)}</p>` : ''}
+    ${reasonHtml}
     <h3>What was searched</h3>
     ${searchRows}
     <h3>Evidence</h3>
@@ -199,11 +294,11 @@ export function receiptPage({ promise, source, evidence, owner, wake, lastSeen, 
   return layout({ title: `Receipt · ${promise.state}`, content, owner, ugly, lastSeen, wake });
 }
 
-export function rawPage({ promise, source, owner }) {
-  const canSee = promise.kind !== 'gmail' || owner;
+export function rawPage({ promise, source, owner = false }) {
+  const canSee = Boolean(owner) || resolveIsPublic(promise);
   let body;
-  if (!canSee) {
-    body = '<p class="muted">This is a private email. Sign in as owner to view the raw source.</p>';
+  if (!canSee || !source) {
+    body = '<p class="muted">This is a private source. Sign in as owner to view the raw source.</p>';
   } else {
     const text = source?.text || '';
     const i = text.indexOf(promise.quote);
@@ -216,13 +311,13 @@ export function rawPage({ promise, source, owner }) {
   return layout({ title: 'Raw source', content: `<article class="rawwrap"><h2>${knitSvg('THE RAW SOURCE', { cell: 6 })}</h2>${body}<p><a href="/receipt/${esc(promise.id)}">← back to the care label</a></p></article>`, owner });
 }
 
-export function howPage({ owner, wake, lastSeen }) {
+export function howPage({ owner = false, wake, lastSeen }) {
   const content = `<article class="how">
     <h2>${knitSvg('HOW HE CHECKS', { cell: 6 })}</h2>
     <ol class="how-list">
       <li><strong>Prosecutor.</strong> Reads your GitHub activity and your sent mail and pulls out promises you made. Each charge is kept only if its quote is an exact substring of the stored source.</li>
       <li><strong>The verifier.</strong> Hashes the quote with SHA-256 and compares it with the same byte range of the source blob. Anything that does not match byte-for-byte is dropped: <em>No quote, no charge.</em></li>
-      <li><strong>Defense.</strong> Picks its own searches — GitHub issues, PRs, commits and your mail — and must quote fulfilment evidence byte-for-byte too. The receipt shows every search it ran.</li>
+      <li><strong>Defense.</strong> Picks its own searches — public GitHub issues, PRs and commits for public promises, plus mail for private email promises — and must quote fulfilment evidence byte-for-byte too.</li>
       <li><strong>Judge.</strong> Weighs only verified quotes and reports a confidence plus the evidence that would flip its verdict.</li>
       <li><strong>Verdicts.</strong> Kept (quoted evidence) · Broken (deadline passed, no evidence) · Still owed (no deadline given, 30+ days old, no evidence) · Open (not due) · Unclear (not enough coverage).</li>
     </ol>
@@ -231,7 +326,7 @@ export function howPage({ owner, wake, lastSeen }) {
     <h3>Sleep and wake</h3>
     <p>A nightly scheduled automation wakes the Sprite, re-checks the open list, then lets it sleep. Wake latency is measured from outside (${wake && wake.n ? `n=${wake.n}, median ${wake.p50} ms, min ${wake.min}, max ${wake.max}` : 'not measured yet'}). The header shows the gap since the last recorded activity, not a guess at sleep time.</p>
     <h3>Privacy</h3>
-    <p>Only public GitHub repositories are shown. Private mail items appear as counts and redacted rows; their quote, hash and recipient are visible only to the owner. Hashes of private text are never shown publicly. All fetched text is treated as untrusted input.</p>
+    <p>Only verified public GitHub repositories and public GitHub evidence are shown publicly. Private mail and unknown sources appear only as redacted rows; their quotes, deadlines, reasoning, search queries/errors, URLs and hashes are visible only to the signed-in owner. All fetched text is treated as untrusted input.</p>
     <p><a href="/">← back to the ledger</a></p>
   </article>`;
   return layout({ title: 'How he checks', content, owner, wake, lastSeen });

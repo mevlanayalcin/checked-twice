@@ -3,11 +3,15 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { BLOB_DIR, DB_PATH, ROOT } from './config.mjs';
 
-export function openDb() {
-  fs.mkdirSync(ROOT, { recursive: true });
-  fs.mkdirSync(BLOB_DIR, { recursive: true });
-  const db = new DatabaseSync(DB_PATH);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+export function openDb(dbPath = DB_PATH) {
+  if (dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    fs.mkdirSync(BLOB_DIR, { recursive: true });
+  }
+  const db = new DatabaseSync(dbPath);
+  if (dbPath !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS sources (
       id TEXT PRIMARY KEY,
